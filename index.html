@@ -1,0 +1,379 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>NEUROSCAN — Крутейший нейродетектор текста и нейромаркеров</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;700&display=swap"
+    rel="stylesheet"
+  />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <canvas id="neural-bg" aria-hidden="true"></canvas>
+  <div class="ambient-glow ambient-glow--cyan" aria-hidden="true"></div>
+  <div class="ambient-glow ambient-glow--violet" aria-hidden="true"></div>
+
+  <div class="app-shell">
+    <!-- Шапка -->
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand__logo" aria-hidden="true">
+          <svg viewBox="0 0 36 36" fill="none">
+            <circle cx="18" cy="18" r="15" stroke="url(#gradLogo)" stroke-width="2" stroke-dasharray="4 3" />
+            <circle cx="18" cy="18" r="6" fill="url(#gradLogo)" />
+            <circle cx="18" cy="6" r="2.3" fill="#22d3ee" />
+            <circle cx="29" cy="24" r="2.3" fill="#a855f7" />
+            <circle cx="7" cy="24" r="2.3" fill="#f43f5e" />
+            <path d="M18 8.5V12M26.8 22.8L23 20.8M9.2 22.8L13 20.8" stroke="rgba(255,255,255,0.55)" stroke-width="1.5" stroke-linecap="round" />
+            <defs>
+              <linearGradient id="gradLogo" x1="4" y1="4" x2="32" y2="32" gradientUnits="userSpaceOnUse">
+                <stop stop-color="#22d3ee" />
+                <stop offset="0.55" stop-color="#a855f7" />
+                <stop offset="1" stop-color="#f43f5e" />
+              </linearGradient>
+            </defs>
+          </svg>
+        </div>
+        <div>
+          <div class="brand__title">
+            NEUROSCAN <span class="brand__badge">AI FORENSICS</span>
+          </div>
+          <p class="brand__subtitle">Локальный детектор нейромаркеров, стилометрии и процента ИИ</p>
+        </div>
+      </div>
+
+      <div class="topbar__controls">
+        <div class="sensitivity-group" role="group" aria-label="Чувствительность анализа">
+          <span class="sensitivity-group__label">Режим:</span>
+          <button class="seg-btn" data-sensitivity="relaxed" title="Меньше ложных срабатываний на формальных текстах">Мягкий</button>
+          <button class="seg-btn is-active" data-sensitivity="standard" title="Сбалансированная калибровка">Стандарт</button>
+          <button class="seg-btn" data-sensitivity="strict" title="Повышенная чувствительность к скрытой редактуре ИИ">Строгий</button>
+        </div>
+
+        <button id="btn-history" class="ghost-btn" title="История проверок">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M3 12a9 9 0 1 0 3-6.7L3 8" />
+            <path d="M3 3v5h5" />
+            <path d="M12 7v5l3 2" />
+          </svg>
+          <span>История</span>
+          <span id="history-count" class="pill-count">0</span>
+        </button>
+
+        <button id="btn-copy-report" class="ghost-btn" title="Скопировать отчёт">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <rect x="9" y="9" width="13" height="13" rx="2" />
+            <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+          </svg>
+          <span>Отчёт</span>
+        </button>
+
+        <button id="btn-export-json" class="ghost-btn" title="Скачать JSON-анализ">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+            <polyline points="7 10 12 15 17 10" />
+            <line x1="12" y1="15" x2="12" y2="3" />
+          </svg>
+          <span>JSON</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- Основная сетка -->
+    <main class="workspace">
+      <!-- Левая колонка: Ввод и тепловая карта -->
+      <section class="panel panel--editor">
+        <div class="panel__header">
+          <div class="view-tabs" role="tablist" aria-label="Режим просмотра текста">
+            <button class="view-tab is-active" data-view="editor" role="tab" aria-selected="true">
+              Редактор
+            </button>
+            <button class="view-tab" data-view="heatmap" role="tab" aria-selected="false">
+              Карта нейромаркеров
+              <span id="tab-markers-badge" class="tab-badge">0</span>
+            </button>
+            <button class="view-tab" data-view="sentences" role="tab" aria-selected="false">
+              По предложениям
+            </button>
+          </div>
+
+          <div class="editor-actions">
+            <label class="file-upload-btn" for="file-input" title="Загрузить .txt или .md файл">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+                <polyline points="14 2 14 8 20 8" />
+                <line x1="12" y1="18" x2="12" y2="12" />
+                <polyline points="9 15 12 12 15 15" />
+              </svg>
+              <span>Файл</span>
+              <input id="file-input" type="file" accept=".txt,.md,.csv,.log" hidden />
+            </label>
+            <button id="btn-clear" class="icon-text-btn" title="Очистить поле">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <polyline points="3 6 5 6 21 6" />
+                <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" />
+                <path d="M10 11v6M14 11v6" />
+              </svg>
+              <span>Очистить</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Пресеты -->
+        <div class="presets-bar">
+          <span class="presets-bar__label">Примеры для теста:</span>
+          <div id="presets-container" class="presets-list"></div>
+        </div>
+
+        <!-- Контейнер вкладок -->
+        <div class="editor-stage" id="drop-zone">
+          <!-- Вкладка 1: Редактор -->
+          <div id="view-editor" class="stage-view is-active">
+            <textarea
+              id="text-input"
+              class="text-input"
+              placeholder="Вставьте сюда текст на русском или английском языке, либо перетащите .txt / .md файл...
+
+Система мгновенно проверит:
+• лексические нейро-клише и баззворды LLM
+• синтаксические шаблоны («не только X, но и Y», списки **Заголовок:**)
+• взрывность ритма (burstiness) и однородность предложений
+• живые человеческие маркеры"
+              spellcheck="false"
+            ></textarea>
+            <div class="drop-overlay" id="drop-overlay">
+              <span>Отпустите файл для загрузки текста</span>
+            </div>
+          </div>
+
+          <!-- Вкладка 2: Карта нейромаркеров -->
+          <div id="view-heatmap" class="stage-view">
+            <div class="heatmap-legend">
+              <span class="legend-item"><i class="dot dot--cliche"></i>Клише</span>
+              <span class="legend-item"><i class="dot dot--rhetoric"></i>Шаблоны ИИ</span>
+              <span class="legend-item"><i class="dot dot--transition"></i>Связки</span>
+              <span class="legend-item"><i class="dot dot--buzzword"></i>Баззворды</span>
+              <span class="legend-item"><i class="dot dot--formatting"></i>Структура</span>
+              <span class="legend-item"><i class="dot dot--human"></i>Живой стиль</span>
+            </div>
+            <div id="heatmap-output" class="heatmap-output"></div>
+          </div>
+
+          <!-- Вкладка 3: Разбор по предложениям -->
+          <div id="view-sentences" class="stage-view">
+            <div id="sentences-output" class="sentences-output"></div>
+          </div>
+        </div>
+
+        <!-- Нижняя панель телеметрии + кнопка сканирования -->
+        <div class="editor-footer">
+          <div class="telemetry-strip">
+            <div class="tele-item">
+              <span class="tele-item__label">Символы</span>
+              <strong id="stat-chars" class="tele-item__val">0</strong>
+            </div>
+            <div class="tele-item">
+              <span class="tele-item__label">Слова</span>
+              <strong id="stat-words" class="tele-item__val">0</strong>
+            </div>
+            <div class="tele-item">
+              <span class="tele-item__label">Фразы</span>
+              <strong id="stat-sentences" class="tele-item__val">0</strong>
+            </div>
+            <div class="tele-item">
+              <span class="tele-item__label">Ср. фраза</span>
+              <strong id="stat-avglen" class="tele-item__val">0 сл.</strong>
+            </div>
+            <div class="tele-item">
+              <span class="tele-item__label">Взрывность CV</span>
+              <strong id="stat-cv" class="tele-item__val">0.00</strong>
+            </div>
+            <div class="tele-item">
+              <span class="tele-item__label">Чтение</span>
+              <strong id="stat-readtime" class="tele-item__val">0 с</strong>
+            </div>
+          </div>
+
+          <button id="btn-scan" class="scan-btn">
+            <span class="scan-btn__pulse" aria-hidden="true"></span>
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+              <path d="M4 7V4h3M20 7V4h-3M4 17v3h3M20 17v3h-3" />
+              <line x1="5" y1="12" x2="19" y2="12" />
+            </svg>
+            <span>Сканировать текст</span>
+          </button>
+        </div>
+      </section>
+
+      <!-- Правая колонка: Процент ИИ, радар, маркеры -->
+      <aside class="results-column">
+        <!-- Карточка главного процента нейронки -->
+        <section class="panel panel--score">
+          <div class="score-hero">
+            <div class="gauge-wrap">
+              <svg class="gauge-svg" viewBox="0 0 200 200">
+                <defs>
+                  <linearGradient id="gaugeGradAI" x1="0%" y1="0%" x2="100%" y2="100%">
+                    <stop offset="0%" stop-color="#f43f5e" />
+                    <stop offset="50%" stop-color="#a855f7" />
+                    <stop offset="100%" stop-color="#22d3ee" />
+                  </linearGradient>
+                  <linearGradient id="gaugeGradMixed" x1="0%" y1="0%" x2="100%" y2="100%">
+                    <stop offset="0%" stop-color="#f59e0b" />
+                    <stop offset="100%" stop-color="#a855f7" />
+                  </linearGradient>
+                  <linearGradient id="gaugeGradHuman" x1="0%" y1="0%" x2="100%" y2="100%">
+                    <stop offset="0%" stop-color="#10b981" />
+                    <stop offset="100%" stop-color="#22d3ee" />
+                  </linearGradient>
+                </defs>
+                <circle class="gauge-track" cx="100" cy="100" r="82" />
+                <circle
+                  id="gauge-arc"
+                  class="gauge-arc"
+                  cx="100"
+                  cy="100"
+                  r="82"
+                  stroke-dasharray="515.22"
+                  stroke-dashoffset="515.22"
+                />
+              </svg>
+              <div class="gauge-center">
+                <span class="gauge-center__eyebrow">НЕЙРОНКА</span>
+                <div class="gauge-center__value">
+                  <span id="ai-percent-num">0</span><span class="gauge-center__pct">%</span>
+                </div>
+                <span id="confidence-pill" class="confidence-pill">Нет данных</span>
+              </div>
+            </div>
+
+            <div class="verdict-box">
+              <div id="verdict-badge" class="verdict-badge verdict-badge--empty">ОЖИДАНИЕ</div>
+              <h2 id="verdict-title" class="verdict-title">Вставьте текст для проверки</h2>
+              <p id="verdict-subtitle" class="verdict-subtitle">
+                Анализ проходит 100% локально в браузере — текст никуда не отправляется.
+              </p>
+
+              <!-- Пропорция ИИ vs Человек -->
+              <div class="split-meter">
+                <div class="split-meter__labels">
+                  <span>🤖 ИИ: <strong id="split-ai-label">0%</strong></span>
+                  <span>🧠 Человек: <strong id="split-human-label">100%</strong></span>
+                </div>
+                <div class="split-meter__bar">
+                  <div id="split-bar-ai" class="split-meter__fill-ai" style="width: 0%"></div>
+                  <div id="split-bar-human" class="split-meter__fill-human" style="width: 100%"></div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- Радар и субиндексы -->
+        <section class="panel panel--metrics">
+          <div class="section-head">
+            <h3>Профиль нейросигналов</h3>
+            <span class="section-head__hint">5 осей анализа</span>
+          </div>
+
+          <div class="metrics-grid">
+            <div class="radar-box">
+              <svg id="radar-svg" viewBox="0 0 260 240" aria-label="Радарный график нейросигналов"></svg>
+            </div>
+
+            <div class="bars-box">
+              <div class="metric-bar" data-key="cliche">
+                <div class="metric-bar__top">
+                  <span>Клише и баззворды</span>
+                  <strong id="sub-cliche">0%</strong>
+                </div>
+                <div class="metric-bar__track"><div id="bar-cliche" class="metric-bar__fill"></div></div>
+              </div>
+
+              <div class="metric-bar" data-key="structure">
+                <div class="metric-bar__top">
+                  <span>Шаблоны и структура</span>
+                  <strong id="sub-structure">0%</strong>
+                </div>
+                <div class="metric-bar__track"><div id="bar-structure" class="metric-bar__fill"></div></div>
+              </div>
+
+              <div class="metric-bar" data-key="uniformity">
+                <div class="metric-bar__top">
+                  <span>Ровность ритма</span>
+                  <strong id="sub-uniformity">0%</strong>
+                </div>
+                <div class="metric-bar__track"><div id="bar-uniformity" class="metric-bar__fill"></div></div>
+              </div>
+
+              <div class="metric-bar" data-key="predictability">
+                <div class="metric-bar__top">
+                  <span>Стерильные связки</span>
+                  <strong id="sub-predictability">0%</strong>
+                </div>
+                <div class="metric-bar__track"><div id="bar-predictability" class="metric-bar__fill"></div></div>
+              </div>
+
+              <div class="metric-bar" data-key="syntheticTone">
+                <div class="metric-bar__top">
+                  <span>Синтетичность тона</span>
+                  <strong id="sub-syntheticTone">0%</strong>
+                </div>
+                <div class="metric-bar__track"><div id="bar-syntheticTone" class="metric-bar__fill"></div></div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- Список найденных нейромаркеров -->
+        <section class="panel panel--markers">
+          <div class="section-head">
+            <h3>Найденные нейромаркеры</h3>
+            <div class="marker-filters" role="group" aria-label="Фильтр маркеров">
+              <button class="filter-chip is-active" data-filter="all">Все</button>
+              <button class="filter-chip" data-filter="ai">ИИ</button>
+              <button class="filter-chip" data-filter="human">Человек</button>
+            </div>
+          </div>
+
+          <div id="markers-list" class="markers-list">
+            <div class="empty-state">
+              После ввода текста здесь появятся все найденные штампы, шаблоны и живые маркеры с пояснениями.
+            </div>
+          </div>
+        </section>
+      </aside>
+    </main>
+  </div>
+
+  <!-- Боковая панель истории -->
+  <div id="history-backdrop" class="drawer-backdrop" hidden></div>
+  <aside id="history-drawer" class="history-drawer" aria-hidden="true">
+    <div class="history-drawer__head">
+      <div>
+        <h3>История сканирований</h3>
+        <p>Сохраняется локально в браузере</p>
+      </div>
+      <div class="history-drawer__actions">
+        <button id="btn-clear-history" class="icon-text-btn">Очистить всё</button>
+        <button id="btn-close-history" class="close-btn" aria-label="Закрыть">&times;</button>
+      </div>
+    </div>
+    <div id="history-list" class="history-list"></div>
+  </aside>
+
+  <!-- Всплывающий тултип для карты маркеров -->
+  <div id="marker-tooltip" class="marker-tooltip" hidden></div>
+
+  <!-- Toast-уведомление -->
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <script defer src="js/markers.js"></script>
+  <script defer src="js/analyzer.js"></script>
+  <script defer src="js/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <title>NEUROSCAN — Автотесты анализатора</title>
+  <style>
+    body {
+      font-family: ui-monospace, Consolas, monospace;
+      background: #07090f;
+      color: #e2e8f0;
+      padding: 24px;
+      line-height: 1.6;
+    }
+    .pass { color: #10b981; }
+    .fail { color: #f43f5e; font-weight: bold; }
+    .summary {
+      margin-top: 20px;
+      padding: 12px 16px;
+      border-radius: 10px;
+      background: #0f172a;
+      border: 1px solid #334155;
+      font-size: 1.05rem;
+    }
+  </style>
+</head>
+<body>
+  <h1>NEUROSCAN Unit Tests</h1>
+  <div id="results"></div>
+  <div id="summary" class="summary">Running...</div>
+
+  <script src="js/markers.js"></script>
+  <script src="js/analyzer.js"></script>
+  <script>
+    (function () {
+      const resultsEl = document.getElementById('results');
+      const summaryEl = document.getElementById('summary');
+      const tests = [];
+
+      function test(name, fn) {
+        tests.push({ name, fn });
+      }
+
+      function assert(cond, msg) {
+        if (!cond) throw new Error(msg || 'Assertion failed');
+      }
+
+      // 1. Пустой текст
+      test('Пустой и пробельный текст возвращают 0% и empty=true', () => {
+        const r1 = NeuroAnalyzer.analyzeText('');
+        const r2 = NeuroAnalyzer.analyzeText('   \n\t  ');
+        assert(r1.empty === true && r1.aiPercent === 0 && r1.humanPercent === 100, 'Empty check failed');
+        assert(r2.empty === true && r2.aiPercent === 0, 'Whitespace check failed');
+      });
+
+      // 2. Пресет ChatGPT / Claude (RU)
+      test('Пресет ai_ru распознаётся с высоким процентом ИИ (>= 75%)', () => {
+        const r = NeuroAnalyzer.analyzeText(NeuroMarkers.PRESETS.ai_ru.text);
+        assert(r.aiPercent >= 75, `Ожидалось >= 75%, получено ${r.aiPercent}%`);
+        assert(r.verdict.code === 'ai', `Неверный вердикт: ${r.verdict.code}`);
+        assert(r.telemetry.aiMarkersCount >= 5, `Слишком мало AI-маркеров: ${r.telemetry.aiMarkersCount}`);
+      });
+
+      // 3. Пресет GPT / Claude (EN)
+      test('Пресет ai_en распознаётся с высоким процентом ИИ (>= 75%)', () => {
+        const r = NeuroAnalyzer.analyzeText(NeuroMarkers.PRESETS.ai_en.text);
+        assert(r.aiPercent >= 75, `Ожидалось >= 75%, получено ${r.aiPercent}%`);
+        assert(r.telemetry.aiMarkersCount >= 4, `Слишком мало EN AI-маркеров: ${r.telemetry.aiMarkersCount}`);
+      });
+
+      // 4. Пресет Живой человек
+      test('Пресет human_ru получает низкий процент ИИ (<= 30%)', () => {
+        const r = NeuroAnalyzer.analyzeText(NeuroMarkers.PRESETS.human_ru.text);
+        assert(r.aiPercent <= 30, `Ожидалось <= 30%, получено ${r.aiPercent}%`);
+        assert(r.telemetry.humanMarkersCount >= 1, 'Должны находиться живые маркеры');
+      });
+
+      // 5. Пресет Гибрид
+      test('Пресет hybrid_ru находится строго между human и ai (35%..78%)', () => {
+        const rHuman = NeuroAnalyzer.analyzeText(NeuroMarkers.PRESETS.human_ru.text);
+        const rHybrid = NeuroAnalyzer.analyzeText(NeuroMarkers.PRESETS.hybrid_ru.text);
+        const rAi = NeuroAnalyzer.analyzeText(NeuroMarkers.PRESETS.ai_ru.text);
+        assert(rHybrid.aiPercent > rHuman.aiPercent, 'Гибрид должен быть выше живого текста');
+        assert(rHybrid.aiPercent < rAi.aiPercent, 'Гибрид должен быть ниже чистого ИИ');
+        assert(rHybrid.aiPercent >= 35 && rHybrid.aiPercent <= 78, `Гибрид вышел за диапазон: ${rHybrid.aiPercent}%`);
+      });
+
+      // 6. Чувствительность анализа
+      test('Режим strict >= standard >= relaxed', () => {
+        const text = NeuroMarkers.PRESETS.hybrid_ru.text;
+        const rRelaxed = NeuroAnalyzer.analyzeText(text, { sensitivity: 'relaxed' });
+        const rStandard = NeuroAnalyzer.analyzeText(text, { sensitivity: 'standard' });
+        const rStrict = NeuroAnalyzer.analyzeText(text, { sensitivity: 'strict' });
+        assert(rStrict.aiPercent >= rStandard.aiPercent, 'strict < standard');
+        assert(rStandard.aiPercent >= rRelaxed.aiPercent, 'standard < relaxed');
+      });
+
+      // 7. Кириллические границы слов и длинные тире
+      test('Корректная работа границ слов для кириллицы (без ложного срабатывания внутри слов)', () => {
+        const text = 'Я ехал домой на машине и пил чай.';
+        const r = NeuroAnalyzer.analyzeText(text);
+        assert(r.telemetry.aiMarkersCount === 0, `Ложные срабатывания: ${r.telemetry.aiMarkersCount}`);
+      });
+
+      // 8. Непересекающиеся спаны для подсветки
+      test('Спаны подсветки отсортированы и не пересекаются', () => {
+        const r = NeuroAnalyzer.analyzeText(NeuroMarkers.PRESETS.ai_ru.text);
+        for (let i = 1; i < r.highlightSpans.length; i++) {
+          const prev = r.highlightSpans[i - 1];
+          const curr = r.highlightSpans[i];
+          assert(curr.start >= prev.end, `Пересечение спанов: [${prev.start},${prev.end}] и [${curr.start},${curr.end}]`);
+        }
+      });
+
+      // 9. Точность смещений предложений
+      test('Смещения предложений [start, end] точно совпадают с подстрокой исходного текста', () => {
+        const src = NeuroMarkers.PRESETS.hybrid_ru.text;
+        const r = NeuroAnalyzer.analyzeText(src);
+        assert(r.sentences.length > 3, 'Мало предложений');
+        for (const s of r.sentences) {
+          assert(src.slice(s.start, s.end) === s.text, `Несовпадение offset у предложения #${s.index}`);
+        }
+      });
+
+      // 10. Сумма долей равна 100%
+      test('Сумма aiPercent + humanPercent всегда равна 100%', () => {
+        for (const key of Object.keys(NeuroMarkers.PRESETS)) {
+          const r = NeuroAnalyzer.analyzeText(NeuroMarkers.PRESETS[key].text);
+          assert(r.aiPercent + r.humanPercent === 100, `Сумма != 100 для ${key}`);
+        }
+      });
+
+      // 11. Длинные тире в диалогах не считаются нейромаркером
+      test('Диалог с длинными тире, отделяющими реплики, не штрафуется как ИИ', () => {
+        const dialogue = [
+          '— Привет! Ты сегодня поздно? — спросила Катя, выглянув из кухни.',
+          '— Да, задержался на вокзале, там поезд отменили, — вздохнул Андрей.',
+          '— Ну ладно, садись тогда, чай ещё горячий.',
+          '— Спасибо, честно говоря, замёрз как собака!'
+        ].join('\n');
+        const r = NeuroAnalyzer.analyzeText(dialogue);
+        assert(r.telemetry.aiMarkersCount === 0, `Не должно быть ИИ-маркеров, найдено: ${r.telemetry.aiMarkersCount}`);
+        assert(r.subScores.structure === 0, `structureScore должен быть 0, получено: ${r.subScores.structure}`);
+        assert(r.aiPercent <= 30, `Диалог получил слишком высокий % ИИ: ${r.aiPercent}%`);
+      });
+
+      // 12. Триады vs деепричастные обороты и списки 4+
+      test('Деепричастные обороты и повествование НЕ принимаются за триадную симметрию', () => {
+        const falseCases = [
+          'Закрыв дверь, подумал и вышел на улицу.',
+          'Вернувшись домой, уставший и голодный, он сразу лёг спать.',
+          'Он шёл по дороге, оглядываясь по сторонам, и тихо насвистывал.',
+          'Облачко обратилось в белую тучу, которая тяжело подымалась, росла и постепенно облегала небо.',
+          'На столе лежали яблоки, груши, сливы и персики.'
+        ];
+        for (const txt of falseCases) {
+          const r = NeuroAnalyzer.analyzeText(txt);
+          const triadHits = r.hits.filter((h) => h.id === 'ru_triad_list');
+          assert(triadHits.length === 0, `Ложная триада в: "${txt}" -> ${triadHits.map((x) => x.matchText).join(', ')}`);
+        }
+      });
+
+      // 13. Настоящая триадная симметрия ИИ (в т.ч. 2-словная и предложная)
+      test('Настоящая триадная симметрия корректно распознаётся', () => {
+        const trueCases = [
+          'Система работает быстро, качественно и надёжно.',
+          'Это обеспечивает прозрачную коммуникацию, чёткие процессы и гибкий график.',
+          'Решение подходит для бизнеса, для команды и для клиентов.',
+          'Алгоритм позволяет ускорить, упростить и оптимизировать работу.',
+          'This platform delivers speed, reliability, and scalability.'
+        ];
+        for (const txt of trueCases) {
+          const r = NeuroAnalyzer.analyzeText(txt);
+          const triadHits = r.hits.filter((h) => h.id === 'ru_triad_list' || h.id === 'en_triad_list');
+          assert(triadHits.length === 1, `Не найдена триада в: "${txt}"`);
+        }
+      });
+
+      // 14. Художественная классика и современная проза дают 0% ИИ
+      test('Капитанская дочка, Война и мир и 451 градус по Фаренгейту показывают 0% ИИ', () => {
+        const pushkin = 'Ямщик поскакал; но всё поглядывал на восток. Лошади бежали дружно. Ветер между тем час от часу становился сильнее. Облачко обратилось в белую тучу, которая тяжело подымалась, росла и постепенно облегала небо. Пошёл мелкий снег — и вдруг повалил хлопьями. Ветер завыл; сделалась метель. В одно мгновение тёмное небо смешалось со снежным морем. Всё исчезло.\n— Ну, барин, — закричал ямщик, — беда: буран!';
+        const tolstoy = 'На краю дороги стоял дуб. Вероятно, в десять раз старше берез, составлявших лес, он был в десять раз толще и в два раза выше каждой березы. С огромными своими неуклюжими, несимметрично-растопыренными, корявыми руками и пальцами, он старым, сердитым и презрительным уродом стоял между улыбающимися березами.\n«Да это тот самый дуб», — подумал князь Андрей, и на него вдруг нашло беспричинное весеннее чувство радости и обновления.';
+        const bradbury = 'Жечь было наслаждением. Какое-то особое наслаждение видеть, как огонь пожирает вещи, как они чернеют и меняются. Символический шлем, украшенный цифрой 451, низко надвинут на лоб; глаза сверкают оранжевым пламенем: он нажимает воспламенитель — и огонь жадно бросается на дом, окрашивая вечернее небо в багрово-желто-черные тона.\n— Вы счастливы? — спросила она.\n— Что? — воскликнул Монтэг.';
+
+        for (const [name, sample] of [['Пушкин', pushkin], ['Толстой', tolstoy], ['Брэдбери', bradbury]]) {
+          const r = NeuroAnalyzer.analyzeText(sample);
+          assert(r.aiPercent === 0, `${name} дал ${r.aiPercent}% вместо 0%`);
+        }
+      });
+
+      let passed = 0;
+      let failed = 0;
+      for (const t of tests) {
+        const row = document.createElement('div');
+        try {
+          t.fn();
+          passed++;
+          row.className = 'pass';
+          row.textContent = `PASS: ${t.name}`;
+        } catch (err) {
+          failed++;
+          row.className = 'fail';
+          row.textContent = `FAIL: ${t.name} -> ${err.message}`;
+        }
+        resultsEl.appendChild(row);
+      }
+
+      summaryEl.textContent = `Итог: ${passed} пройдено, ${failed} провалено (всего ${tests.length})`;
+      summaryEl.dataset.status = failed === 0 ? 'ALL_PASS' : 'HAS_FAIL';
+      window.__TEST_SUMMARY__ = { passed, failed, total: tests.length };
+    })();
+  </script>
+</body>
+</html>
